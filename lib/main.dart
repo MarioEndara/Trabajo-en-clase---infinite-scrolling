@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 
+
 void main() {
   runApp(const PokemonApp());
 }
@@ -46,42 +47,48 @@ class _PokemonListState extends State<PokemonList> {
     );
   }
 
-  Future<List<Map<String, dynamic>>> _fetchPokemonPage(int pageKey) async {
+    Future<List<Map<String, dynamic>>> _fetchPokemonPage(int pageKey) async {
     final offset = (pageKey - 1) * _pageSize;
     final url = Uri.parse(
       'https://pokeapi.co/api/v2/pokemon?limit=$_pageSize&offset=$offset',
     );
 
-    final response = await http.get(url);
-    if (response.statusCode != 200) {
-      throw Exception('Error al cargar los Pokémon (${response.statusCode})');
-    }
-
-    final data = jsonDecode(response.body);
-    final List results = data['results'];
-
-    final details = await Future.wait(
-      results.map((p) => http.get(Uri.parse(p['url']))),
-    );
-
-    final List<Map<String, dynamic>> page = [];
-    for (var i = 0; i < results.length; i++) {
-      final pokemon = results[i];
-      final detailsResponse = details[i];
-
-      String? image;
-      if (detailsResponse.statusCode == 200) {
-        final detailsData = jsonDecode(detailsResponse.body);
-        image = detailsData['sprites']['front_default'];
+    try {
+      final response = await http.get(url);
+      if (response.statusCode != 200) {
+        throw Exception('Error al cargar los Pokémon (${response.statusCode})');
       }
 
-      page.add({
-        'name': pokemon['name'],
-        'image': image,
-      });
-    }
+      final data = jsonDecode(response.body);
+      final List results = data['results'];
 
-    return page;
+      final details = await Future.wait(
+        results.map((p) => http.get(Uri.parse(p['url']))),
+      );
+
+      final List<Map<String, dynamic>> page = [];
+      for (var i = 0; i < results.length; i++) {
+        final pokemon = results[i];
+        final detailsResponse = details[i];
+
+        String? image;
+        if (detailsResponse.statusCode == 200) {
+          final detailsData = jsonDecode(detailsResponse.body);
+          // El signo de interrogación (?.) evita que la app se caiga si no hay imagen
+          image = detailsData['sprites']?['front_default'];
+        }
+
+        page.add({
+          'name': pokemon['name'],
+          'image': image,
+        });
+      }
+
+      return page;
+    } catch (e) {
+      debugPrint('Error de red: $e');
+      rethrow; // Esto activa el botón "Reintentar" en la pantalla
+    }
   }
 
   @override
