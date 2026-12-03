@@ -1,6 +1,7 @@
 import 'dart:convert';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:infinite_scroll_pagination/infinite_scroll_pagination.dart';
 
 void main() {
   runApp(const PokemonApp());
@@ -13,11 +14,9 @@ class PokemonApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Pokémon API',
+      title: 'Pokédex',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.blue,
-        ),
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
         useMaterial3: true,
       ),
       home: const PokemonList(),
@@ -33,144 +32,120 @@ class PokemonList extends StatefulWidget {
 }
 
 class _PokemonListState extends State<PokemonList> {
-  List<Map<String, dynamic>> _pokemonList = [];
+  static const _pageSize = 20;
 
-  bool _isLoading = false;
-
-  String? _errorMessage;
+  late final PagingController<int, Map<String, dynamic>> _pagingController;
 
   @override
   void initState() {
     super.initState();
-    fetchPokemon();
+    _pagingController = PagingController<int, Map<String, dynamic>>(
+      getNextPageKey: (state) =>
+          state.lastPageIsEmpty ? null : state.nextIntPageKey,
+      fetchPage: (pageKey) => _fetchPokemonPage(pageKey),
+    );
   }
 
-  Future<void> fetchPokemon() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
+  Future<List<Map<String, dynamic>>> _fetchPokemonPage(int pageKey) async {
+    final offset = (pageKey - 1) * _pageSize;
     final url = Uri.parse(
-      'https://pokeapi.co/api/v2/pokemon?limit=50',
+      'https://pokeapi.co/api/v2/pokemon?limit=$_pageSize&offset=$offset',
     );
 
-    try {
-      final response = await http.get(url);
-
-      if (response.statusCode != 200) {
-        throw Exception('Error al cargar los Pokémon.');
-      }
-
-      final data = jsonDecode(response.body);
-      final List results = data['results'];
-
-      List<Map<String, dynamic>> pokemonWithImages = [];
-
-      for (var pokemon in results) {
-        final detailsResponse = await http.get(
-          Uri.parse(pokemon['url']),
-        );
-
-        if (detailsResponse.statusCode == 200) {
-          final detailsData = jsonDecode(
-            detailsResponse.body,
-          );
-
-          pokemonWithImages.add({
-            'name': pokemon['name'],
-            'image': detailsData['sprites']['front_default'],
-          });
-        }
-      }
-
-      if (!mounted) return;
-
-      setState(() {
-        _pokemonList = pokemonWithImages;
-      });
-
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _errorMessage = 'Error al cargar los Pokémon: $e';
-      });
-
-      debugPrint('Error: $e');
-
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+    final response = await http.get(url);
+    if (response.statusCode != 200) {
+      throw Exception('Error al cargar los Pokémon (${response.statusCode})');
     }
+
+    final data = jsonDecode(response.body);
+    final List results = data['results'];
+
+    final details = await Future.wait(
+      results.map((p) => http.get(Uri.parse(p['url']))),
+    );
+
+    final List<Map<String, dynamic>> page = [];
+    for (var i = 0; i < results.length; i++) {
+      final pokemon = results[i];
+      final detailsResponse = details[i];
+
+      String? image;
+      if (detailsResponse.statusCode == 200) {
+        final detailsData = jsonDecode(detailsResponse.body);
+        image = detailsData['sprites']['front_default'];
+      }
+
+      page.add({
+        'name': pokemon['name'],
+        'image': image,
+      });
+    }
+
+    return page;
+  }
+
+  @override
+  void dispose() {
+    _pagingController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Lista de Pokémon'),
+        title: const Text('Pokédex'),
         actions: [
           IconButton(
-            onPressed: _isLoading ? null : fetchPokemon,
+            onPressed: () => _pagingController.refresh(),
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: buildBody(),
-    );
-  }
-
-  Widget buildBody() {
-    if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
-    }
-
-    if (_errorMessage != null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(_errorMessage!),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: fetchPokemon,
-              child: const Text('Reintentar'),
+      body: PagingListener(
+        controller: _pagingController,
+        builder: (context, state, fetchNextPage) {
+          return PagedListView<int, Map<String, dynamic>>(
+            state: state,
+            fetchNextPage: fetchNextPage,
+            builderDelegate: PagedChildBuilderDelegate<Map<String, dynamic>>(
+              itemBuilder: (context, pokemon, index) {
+                return ListTile(
+                  leading: pokemon['image'] != null
+                      ? Image.network(
+                          pokemon['image'],
+                          width: 60,
+                          height: 60,
+                          errorBuilder: (context, error, stackTrace) =>
+                              const Icon(Icons.image_not_supported),
+                        )
+                      : const Icon(Icons.image_not_supported),
+                  title: Text(
+                    pokemon['name'].toString().toUpperCase(),
+                  ),
+                );
+              },
+              firstPageProgressIndicatorBuilder: (_) =>
+                  const Center(child: CircularProgressIndicator()),
+              newPageProgressIndicatorBuilder: (_) =>
+                  const Center(child: CircularProgressIndicator()),
+              firstPageErrorIndicatorBuilder: (context, error) => Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('No se pudieron cargar los Pokémon'),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: () => _pagingController.refresh(),
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      itemCount: _pokemonList.length,
-      itemBuilder: (context, index) {
-        final pokemon = _pokemonList[index];
-
-        return ListTile(
-          leading: pokemon['image'] != null
-              ? Image.network(
-                  pokemon['image'],
-                  width: 60,
-                  height: 60,
-                  errorBuilder: (context, error, stackTrace) {
-                    return const Icon(
-                      Icons.image_not_supported,
-                    );
-                  },
-                )
-              : const Icon(Icons.image_not_supported),
-          title: Text(
-            pokemon['name'].toString().toUpperCase(),
-          ),
-          subtitle: Text('Pokémon #${index + 1}'),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
