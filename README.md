@@ -1,5 +1,7 @@
 Pokédex con Scroll Infinito en Flutter
-Hola, este repositorio es mi entrega para la práctica de Scroll Infinito. Tomé el código base que nos pasaron de la PokéAPI y lo modifiqué para que en lugar de cargar 50 pokémon de golpe y hacer 50 peticiones (lo cual tardaba bastante), fuera cargando de 20 en 20 a medida que uno baja en la pantalla.
+
+
+Repositorio de la práctica de Scroll Infinito. Tomé el código base que nos pasaron de la PokéAPI y lo modifiqué para que en lugar de cargar 50 pokémon de golpe y hacer 50 peticiones (lo cual tardaba bastante), fuera cargando de 20 en 20 a medida que uno baja en la pantalla.
 
 ¿Qué se hizo?
 Se agregó el paquete infinite_scroll_pagination (en su versión 6.0.0).
